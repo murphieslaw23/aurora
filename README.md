@@ -2,11 +2,12 @@
 
 **A calm, lightweight home screen for Fire TV and Android TV.**
 
+[![Release](https://img.shields.io/github/v/release/murphieslaw23/aurora?style=flat-square)](https://github.com/murphieslaw23/aurora/releases/latest)
 [![Build status](https://github.com/murphieslaw23/aurora/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/murphieslaw23/aurora/actions/workflows/build.yml)
 ![Platform](https://img.shields.io/badge/platform-Fire%20TV%20%7C%20Android%20TV-00A8E1?style=flat-square)
 ![Android](https://img.shields.io/badge/Android-6.0%2B%20(API%2023)-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Permission](https://img.shields.io/badge/permission-INTERNET%20only-2EA44F?style=flat-square)
-![APK size](https://img.shields.io/badge/APK-~56%20KB-8957E5?style=flat-square)
+![APK size](https://img.shields.io/badge/APK-~67%20KB%20signed-8957E5?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-26%20passing-brightgreen?style=flat-square)
 
 ![Aurora home screen: Ocean slideshow photo, clock and weather, and a row of the five most-used apps](docs/screenshots/home.jpg)
@@ -17,7 +18,7 @@ weather, time and date, and your five most-used apps. A **More** screen holds th
 search, hidden apps, and links such as Fire TV Settings.
 
 It uses **no libraries and no AndroidX** — only Android framework views in Java — ships as a
-**56 KB release APK**, and requests **one permission** (`INTERNET`), used only for photos and weather.
+**56 KB release APK (about 67 KB signed)**, and requests **one permission** (`INTERNET`), used only for photos and weather.
 
 ## Features
 
@@ -99,19 +100,25 @@ Outputs:
 - `app/build/outputs/apk/debug/app-debug.apk` — debug-signed, ready to install (id `dev.murph.aurora.debug`)
 - `app/build/outputs/apk/release/app-release-unsigned.apk` — unsigned (id `dev.murph.aurora`)
 
+The [Aurora 2.0 release](https://github.com/murphieslaw23/aurora/releases/tag/v2.0) provides the
+signed `aurora-2.0.apk` (66,571 bytes). To sign a local build, use `apksigner` from Build-Tools,
+for example: `apksigner sign --ks release.jks app-release-unsigned.apk`.
+
 The debug build uses the `.debug` suffix so it can sit next to a release install for testing.
 
 ## Install on a Fire TV Stick
 
-Enable ADB debugging on the Fire TV, then install the debug APK:
+Download the signed APK [`aurora-2.0.apk`](https://github.com/murphieslaw23/aurora/releases/download/v2.0/aurora-2.0.apk)
+from the [Aurora 2.0 release](https://github.com/murphieslaw23/aurora/releases/tag/v2.0), enable
+ADB debugging on the Fire TV, then install it:
 
 ```bash
 adb connect <fire-tv-ip>:5555
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r aurora-2.0.apk
 ```
 
-The release APK is unsigned. Sign it first to install it, for example with `apksigner` from
-Build-Tools: `apksigner sign --ks release.jks app-release-unsigned.apk`.
+If another Aurora build with a different signing key is installed (for example v1), uninstall it
+first with `adb uninstall dev.murph.aurora`; this clears its pins and hidden apps.
 
 Aurora registers as a HOME app. Press HOME and choose Aurora, or set it as the default home:
 
@@ -119,8 +126,9 @@ Aurora registers as a HOME app. Press HOME and choose Aurora, or set it as the d
 adb shell cmd package set-home-activity dev.murph.aurora/.HomeActivity
 ```
 
-For the debug build use `dev.murph.aurora.debug/dev.murph.aurora.HomeActivity`. To go back,
-pick the stock launcher or uninstall Aurora.
+To go back, pick the stock launcher or uninstall Aurora. To test beside another install, build the
+debug APK with `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`;
+its HOME component is `dev.murph.aurora.debug/dev.murph.aurora.HomeActivity`.
 
 ## Permissions and privacy
 
@@ -154,7 +162,7 @@ Aurora requests no location, storage, usage-access, account, or audio permission
 - `aapt2` on both APKs: exactly one permission (`android.permission.INTERNET`), minSdk 23,
   targetSdk 28, HOME / LAUNCHER / LEANBACK_LAUNCHER filters, SEARCH filter, and the restricted
   `DreamService`. The release APK is not debuggable. Sizes: debug 99,732 bytes; unsigned
-  release 55,784 bytes.
+  release 55,784 bytes; signed release 66,571 bytes (v1, v2, and v3 signatures).
 - All 18 photo URLs checked with `curl`: HTTP 200, `image/jpeg`, 1600×900.
 - Emulator runs (Android TV AVDs on API 28 and API 30, 1920×1080 at 320 dpi, debug APK):
   - Home shows the fallback sky, then a faded fullscreen Unsplash photo. The credit rotates
