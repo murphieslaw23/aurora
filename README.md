@@ -2,6 +2,7 @@
 
 **A calm, lightweight home screen for Fire TV and Android TV.**
 
+[![Build status](https://github.com/murphieslaw23/aurora/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/murphieslaw23/aurora/actions/workflows/build.yml)
 ![Platform](https://img.shields.io/badge/platform-Fire%20TV%20%7C%20Android%20TV-00A8E1?style=flat-square)
 ![Android](https://img.shields.io/badge/Android-6.0%2B%20(API%2023)-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Permission](https://img.shields.io/badge/permission-INTERNET%20only-2EA44F?style=flat-square)
