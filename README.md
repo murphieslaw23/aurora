@@ -197,7 +197,7 @@ app/src/main/java/dev/murph/aurora/
   WeatherIconView.java       drawn weather icons
   TopApps.java               top-5 ranking (pure Java)
   ChipView.java              pill-shaped link chip
-  AuroraBackgroundView.java  animated fallback background
+  AuroraBackgroundView.java  static fallback aurora background
   AuroraPainter.java         sky, gradient, ribbon, and star drawing
   AppGridView.java           5-column D-pad grid with scrolling
   TileView.java              focusable icon + label tile
