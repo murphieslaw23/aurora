@@ -138,8 +138,9 @@ Aurora requests no location, storage, usage-access, account, or audio permission
 - **Target device:** Fire TV Stick 3rd Gen (2020, `AFTSSS` / `sheldonp`), Fire OS 7.7.1.7
   (Android 9, API 28). minSdk 23 (Android 6.0+), targetSdk 28, Java 17, 32-bit compatible.
 - Photos are loaded from Unsplash's CDN; each screen shows the category as a credit line.
-- On Amazon devices, "App info" is hidden because Fire OS 7.7.1.7 has no handler for
-  `APPLICATION_DETAILS_SETTINGS`; on other devices it opens the system app details screen.
+- "App info" is shown only when the system resolves `APPLICATION_DETAILS_SETTINGS`. On the
+  tested Fire TV Stick 3rd Gen (Fire OS 7.7.1.7) it opens
+  `com.amazon.tv.settings.v2/.tv.applications.ApplicationsActivity`.
 - Fire TV Settings opens `com.amazon.tv.settings.v2/.tv.device.DeviceActivity` on Fire OS, with
   `android.settings.SETTINGS` as fallback.
 - On standard Android TV, Screensaver settings opens the dream picker. On Fire OS the dream
@@ -152,7 +153,7 @@ Aurora requests no location, storage, usage-access, account, or audio permission
 - `aapt2` on both APKs: exactly one permission (`android.permission.INTERNET`), minSdk 23,
   targetSdk 28, HOME / LAUNCHER / LEANBACK_LAUNCHER filters, SEARCH filter, and the restricted
   `DreamService`. The release APK is not debuggable. Sizes: debug 99,732 bytes; unsigned
-  release 55,716 bytes.
+  release 55,784 bytes.
 - All 18 photo URLs checked with `curl`: HTTP 200, `image/jpeg`, 1600×900.
 - Emulator runs (Android TV AVDs on API 28 and API 30, 1920×1080 at 320 dpi, debug APK):
   - Home shows the fallback sky, then a faded fullscreen Unsplash photo. The credit rotates
@@ -171,10 +172,22 @@ Aurora requests no location, storage, usage-access, account, or audio permission
     restored app, and removes the chip.
   - SEARCH or typing opens Search; `stream` showed "2 results" (Streamflix, Streampunk).
   - No Aurora crashes or exceptions in logcat.
-- **Not verified on a physical Fire TV Stick:** this version was tested on emulators only.
-  Check real network/TLS access, photo decode speed and memory on 1 GB RAM, real D-pad feel,
-  remote long-press, and Fire OS screensaver and search routing on the device. Also not waited
-  out: the 5-minute weather refresh timer, offline fallback, and stale-weather display.
+- **Physical Fire TV Stick 3rd Gen** (Fire OS 7.7.1.7, 1920×1080, signed release APK 2.0 set as
+  the default HOME):
+  - Verified: slideshow photos and category rotation (Forest, Ocean, City, Mountains, with
+    crossfades); clock, German locale date, and live weather ("8°C", "Rain", "Dresden");
+    top-5 row (pinned apps first; launching VLC from Search moved it into slot 4); Home,
+    grid, and chip D-pad focus with scrolling across 34 apps; app menu and App info; Search
+    filtering ("vlc" → 1 result) and opening the result; Screensaver preview (clock, date,
+    aurora sky) with return-to-grid focus. One `meminfo` reading was about 57,700 KB PSS; no
+    Aurora crashes or restarts in logcat.
+  - Found on the device: Fire OS's keyboard (`com.amazon.tv.ime/.FireTVIME`) did not appear
+    over the Search field, even after OK on the field and with `show_ime_with_hard_keyboard=1`
+    (restored to 0). The field accepted adb-injected keys and filtered live, but typing with a
+    remote was not possible in this test. Also, `cmd dreams` is not available on Fire OS and
+    the system screensaver stays Amazon's, so the `DreamService` itself was not triggered there.
+  - Not exercised on the device: Fire TV Settings chip, hidden apps, long-press OK, the
+    5-minute weather refresh timer, offline fallback, and stale-weather display.
 
 ## Project layout
 

@@ -45,7 +45,7 @@ final class Ui {
         }
     }
 
-    /** Fire OS 7.7.1.7 has no activity for this intent, so callers hide the item then. */
+    /** Callers hide the app-info item when no activity resolves this intent. */
     static boolean canOpenAppInfo(Context context) {
         Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", context.getPackageName(), null));
