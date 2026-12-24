@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aurora</string>
+    <string name="brand">A U R O R A</string>
+    <string name="most_used_header">MOST USED</string>
+    <string name="photo_credit">Unsplash · %1$s</string>
+    <string name="photo_credit_default">Photos: Unsplash</string>
+
+    <string name="action_search">Search</string>
+    <string name="action_more">More</string>
+    <string name="action_screensaver">Screensaver</string>
+    <string name="action_fire_tv_settings">Fire TV Settings</string>
+    <string name="action_hidden_apps">Hidden apps (%1$d)</string>
+
+    <string name="home_hint">OK Open   ·   MENU Options   ·   Type letters to search</string>
+    <string name="grid_hint">OK Open   ·   MENU / Hold OK Options   ·   BACK Back</string>
+    <string name="hidden_hint">OK Unhide   ·   MENU / Hold OK Options   ·   BACK Back</string>
+    <string name="search_hint_footer">Type to filter   ·   OK Open   ·   BACK Back</string>
+
+    <string name="all_apps_title">ALL APPS</string>
+    <string name="hidden_apps_title">HIDDEN APPS</string>
+    <string name="search_title">SEARCH</string>
+    <string name="app_count">%1$d apps</string>
+    <string name="result_count">%1$d results</string>
+    <string name="hidden_count">%1$d hidden</string>
+    <string name="search_field_hint">Search apps</string>
+    <string name="search_empty">No apps found</string>
+    <string name="grid_empty">No apps found</string>
+    <string name="hidden_empty">No hidden apps</string>
+
+    <string name="pin_app">Pin to top</string>
+    <string name="unpin_app">Remove pin</string>
+    <string name="hide_app">Hide this app</string>
+    <string name="unhide_app">Unhide this app</string>
+    <string name="app_info">App info</string>
+    <string name="app_restored">Restored %1$s</string>
+    <string name="hidden_apps_restored">Hidden apps restored</string>
+    <string name="could_not_open">Could not open %1$s</string>
+    <string name="app_info_unavailable">App info is not available on this device</string>
+    <string name="settings_unavailable">Could not open Fire TV Settings</string>
+    <string name="screensaver_settings_unavailable">Could not open screensaver settings</string>
+
+    <string name="menu_title">Aurora</string>
+    <string name="restore_all_hidden">Restore all hidden apps</string>
+    <string name="screensaver_settings">Screensaver settings</string>
+    <string name="about_aurora">About Aurora</string>
+    <string name="about_message">A calm home screen for Fire TV.\n\nA faded Unsplash slideshow from five categories, current weather, time and date, and your five most-used apps.\n\nMENU or hold Select on an app: pin, hide, app info. More shows all apps and links such as Fire TV Settings, the screensaver, and hidden apps.\n\nEverything is reversible: uninstalling Aurora or re-enabling Amazon\'s launcher restores the stock home screen.\n\nAurora 2.0</string>
+
+    <string name="screensaver_name">Aurora Screensaver</string>
+    <string name="screensaver_hint">Press any key to return</string>
+</resources>
