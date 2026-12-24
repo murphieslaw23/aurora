@@ -126,9 +126,11 @@ Aurora registers as a HOME app. Press HOME and choose Aurora, or set it as the d
 adb shell cmd package set-home-activity dev.murph.aurora/.HomeActivity
 ```
 
-To go back, pick the stock launcher or uninstall Aurora. To test beside another install, build the
-debug APK with `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`;
-its HOME component is `dev.murph.aurora.debug/dev.murph.aurora.HomeActivity`.
+To go back to the stock launcher, uninstall Aurora with `adb uninstall dev.murph.aurora` and press
+HOME. If you did not set Aurora as default, choose the stock launcher in the HOME chooser instead.
+To test beside another install, build the debug APK with `./gradlew assembleDebug` and install
+`app/build/outputs/apk/debug/app-debug.apk`; its HOME component is
+`dev.murph.aurora.debug/dev.murph.aurora.HomeActivity`.
 
 ## Permissions and privacy
 
