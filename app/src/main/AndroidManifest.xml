@@ -10,8 +10,13 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- allowBackup off: pins/hidden/launch counts and the weather cache
+         stay on the device. Cleartext off: every endpoint (Unsplash,
+         ipwho.is, Open-Meteo) is HTTPS, so no network security config
+         is needed. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_aurora"
         android:label="@string/app_name"
         android:supportsRtl="true"

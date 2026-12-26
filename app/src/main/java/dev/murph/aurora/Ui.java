@@ -33,13 +33,15 @@ final class Ui {
 
     /** Records the launch for the "Most used" row, then starts the app. */
     static void launchApp(Context context, AppPrefs prefs, AppEntry entry) {
-        if (prefs != null) prefs.incrementLaunch(entry.key);
+        if (context == null || entry == null) return;
         Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(entry.category == null ? Intent.CATEGORY_LAUNCHER : entry.category);
+        intent.addCategory(entry.category.isEmpty() ? Intent.CATEGORY_LAUNCHER : entry.category);
         intent.setComponent(entry.component());
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
             context.startActivity(intent);
+            // Only count launches that actually started.
+            if (prefs != null) prefs.incrementLaunch(entry);
         } catch (Exception e) {
             Toast.makeText(context, context.getString(R.string.could_not_open, entry.label), Toast.LENGTH_SHORT).show();
         }

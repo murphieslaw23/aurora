@@ -107,4 +107,38 @@ public class AppSearchTest {
         assertEquals("stubebox.legacy.org/org.xbmc.kodi.Splash", other.key);
         assertFalse(app.key.equals(other.key));
     }
+
+    @Test
+    public void sharpSFoldsToDoubleS() {
+        assertEquals("strasse", AppSearch.normalize("Stra\u00dfe"));
+        assertEquals("strasse", AppSearch.normalize("STRASSE"));
+        java.util.List<AppEntry> apps = Arrays.asList(
+                app("com.example.strasse", "com.example.strasse.Main", "Stra\u00dfe TV"),
+                app("org.videolan.vlc", "org.videolan.vlc.Main", "VLC"));
+        assertEquals(Arrays.asList("Stra\u00dfe TV"), labels(AppSearch.filter(apps, "strasse")));
+        assertEquals(Arrays.asList("Stra\u00dfe TV"), labels(AppSearch.filter(apps, "stra\u00dfe")));
+    }
+
+    @Test
+    public void tokensDoNotMatchAcrossFieldBoundaries() {
+        java.util.List<AppEntry> apps = Arrays.asList(
+                app("tv.example", "tv.example.Main", "Fire"),
+                app("tube.example", "tube.example.Main", "Smart"));
+        // "firetv" only exists by concatenating label + package.
+        assertTrue(AppSearch.filter(apps, "firetv").isEmpty());
+        assertTrue(AppSearch.filter(apps, "smarttube").isEmpty());
+        // Separate tokens may still match separate fields.
+        assertEquals(Arrays.asList("Fire"), labels(AppSearch.filter(apps, "fire tv")));
+    }
+
+    @Test
+    public void rankingConsidersLaterTokens() {
+        java.util.List<AppEntry> apps = Arrays.asList(
+                app("com.beta", "com.beta.Main", "Alpha Aardvark"),
+                app("com.example", "com.example.Main", "Alpha Beta"));
+        // Both match "alpha" in the label; only the second matches "beta"
+        // in the label too, so it must rank first despite label order.
+        assertEquals(Arrays.asList("Alpha Beta", "Alpha Aardvark"),
+                labels(AppSearch.filter(apps, "alpha beta")));
+    }
 }

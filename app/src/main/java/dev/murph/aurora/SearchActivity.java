@@ -75,6 +75,10 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
             allApps.addAll(apps);
             loaded = true;
             applyFilter();
+        }, error -> {
+            if (isFinishing() || isDestroyed()) return;
+            loaded = true;
+            applyFilter();
         });
     }
 
@@ -189,7 +193,7 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         loadPrefs();
         visibleApps.clear();
         for (AppEntry app : allApps) {
-            if (!hiddenKeys.contains(app.key)) visibleApps.add(app);
+            if (!app.matchesAny(hiddenKeys)) visibleApps.add(app);
         }
         String query = input.getText() == null ? "" : input.getText().toString();
         List<AppEntry> results = AppSearch.filter(visibleApps, query);

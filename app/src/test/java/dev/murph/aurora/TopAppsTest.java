@@ -91,4 +91,46 @@ public class TopAppsTest {
         AppEntry a = app("a.app", "Alpha");
         assertEquals(0, TopApps.rank(Arrays.asList(a), null, null, 0).size());
     }
+
+    @Test
+    public void duplicateKeysAppearOnceFirstWins() {
+        AppEntry a = app("a.app", "Alpha");
+        AppEntry dup = app("a.app", "Alpha Clone");
+        AppEntry b = app("b.app", "Beta");
+        java.util.List<AppEntry> top = TopApps.rank(
+                Arrays.asList(a, dup, b), null, Collections.emptyMap(), 5);
+        assertEquals(Arrays.asList("Alpha", "Beta"), labels(top));
+    }
+
+    @Test
+    public void negativeCountsAreTreatedAsZero() {
+        AppEntry a = app("a.app", "Alpha");
+        AppEntry b = app("b.app", "Beta");
+        AppEntry c = app("c.app", "Gamma");
+        Map<String, Integer> counts = new HashMap<>();
+        counts.put(a.key, -100);
+        counts.put(c.key, 1);
+        // Alpha (negative -> 0) ties with Beta (0) and wins on label,
+        // instead of sinking below every zero-count app.
+        assertEquals(Arrays.asList("Gamma", "Alpha", "Beta"),
+                labels(TopApps.rank(Arrays.asList(b, a, c), null, counts, 5)));
+    }
+
+    @Test
+    public void legacyPinnedAndCountKeysStillApply() {
+        AppEntry legacy = new AppEntry("com.foo", "com.foobar.Main",
+                "android.intent.category.LAUNCHER", "FooBar", null);
+        AppEntry other = app("b.app", "Beta");
+        Map<String, Integer> counts = new HashMap<>();
+        counts.put(legacy.legacyKey, 4);
+        counts.put(legacy.key, 3);
+        counts.put(other.key, 6);
+        // Legacy + canonical counts sum (7 > 6).
+        assertEquals(Arrays.asList("FooBar", "Beta"),
+                labels(TopApps.rank(Arrays.asList(other, legacy), null, counts, 5)));
+        // A legacy pin still pins.
+        assertEquals(Arrays.asList("FooBar", "Beta"),
+                labels(TopApps.rank(Arrays.asList(other, legacy),
+                        Arrays.asList(legacy.legacyKey), Collections.emptyMap(), 5)));
+    }
 }

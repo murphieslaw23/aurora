@@ -8,7 +8,7 @@
 ![Android](https://img.shields.io/badge/Android-6.0%2B%20(API%2023)-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Permission](https://img.shields.io/badge/permission-INTERNET%20only-2EA44F?style=flat-square)
 ![APK size](https://img.shields.io/badge/APK-~67%20KB%20signed-8957E5?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-26%20passing-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-60%20passing-brightgreen?style=flat-square)
 
 ![Aurora home screen: Ocean slideshow photo, clock and weather, and a row of the five most-used apps](docs/screenshots/home.jpg)
 
@@ -88,7 +88,7 @@ through the wrapper.
 
 ```bash
 ./gradlew assembleDebug        # app-debug.apk, application id dev.murph.aurora.debug
-./gradlew testDebugUnitTest    # 26 pure-Java tests
+./gradlew testDebugUnitTest    # 60 pure-Java tests
 ./gradlew assembleRelease      # app-release-unsigned.apk, application id dev.murph.aurora
 ```
 
@@ -230,11 +230,14 @@ app/src/main/java/dev/murph/aurora/
   AppSearch.java             search normalization and ranking (pure Java)
   GridNavigator.java         grid movement math (pure Java)
   AppPrefs.java              pins, hidden apps, launch counts, weather cache
+  PrefsCodec.java            strict JSON codec for stored prefs (pure Java)
+  LoadCoordinator.java       single-flight loader coordination (pure Java)
   AppEntry.java              app model and component key format
   Ui.java                    system UI, app launch (records launch count), settings intents
 app/src/test/java/dev/murph/aurora/
   AppSearchTest.java  GridNavigatorTest.java  TopAppsTest.java
-  WeatherCodesTest.java  PhotoSourceTest.java
+  WeatherCodesTest.java  PhotoSourceTest.java  AppPrefsCodecTest.java
+  WeatherValidationTest.java  AppEntryKeyTest.java  LoadCoordinatorTest.java
 docs/screenshots/             README screenshots (1280×720 JPEG from the 1080p emulator)
 ```
 

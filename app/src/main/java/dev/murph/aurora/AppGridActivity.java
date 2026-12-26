@@ -60,6 +60,11 @@ public final class AppGridActivity extends Activity implements AppGridView.Host 
             allApps.addAll(apps);
             loaded = true;
             refresh();
+        }, error -> {
+            // Show the empty state instead of waiting forever.
+            if (isFinishing() || isDestroyed()) return;
+            loaded = true;
+            refresh();
         });
     }
 
@@ -181,7 +186,7 @@ public final class AppGridActivity extends Activity implements AppGridView.Host 
 
         int hiddenCount = 0;
         for (AppEntry app : allApps) {
-            if (hiddenKeys.contains(app.key)) hiddenCount++;
+            if (app.matchesAny(hiddenKeys)) hiddenCount++;
         }
         if (hiddenChip != null) {
             if (hiddenCount > 0) {
@@ -199,7 +204,7 @@ public final class AppGridActivity extends Activity implements AppGridView.Host 
 
         List<AppEntry> visible = new ArrayList<>();
         for (AppEntry app : allApps) {
-            boolean hidden = hiddenKeys.contains(app.key);
+            boolean hidden = app.matchesAny(hiddenKeys);
             if (hiddenMode ? hidden : !hidden) visible.add(app);
         }
 
@@ -277,10 +282,10 @@ public final class AppGridActivity extends Activity implements AppGridView.Host 
     }
 
     private void unhide(AppEntry entry) {
-        prefs.unhide(entry.key);
+        prefs.unhide(entry);
         List<String> stillHidden = prefs.hidden();
         for (AppEntry app : allApps) {
-            if (stillHidden.contains(app.key)) {
+            if (app.matchesAny(stillHidden)) {
                 Toast.makeText(this, getString(R.string.app_restored, entry.label), Toast.LENGTH_SHORT).show();
                 refresh();
                 return;
