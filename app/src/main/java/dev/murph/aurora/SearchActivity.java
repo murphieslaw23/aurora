@@ -29,6 +29,13 @@ import java.util.Set;
 public final class SearchActivity extends Activity implements AppGridView.Host {
     public static final String EXTRA_QUERY = "dev.murph.aurora.extra.QUERY";
 
+    private static final String STATE_QUERY = "query";
+    private static final String STATE_SELECTION = "selection";
+    private static final String STATE_FOCUS_GRID = "focus_grid";
+    private static final String STATE_FOCUS_KEY = "focus_key";
+    private static final String STATE_FOCUS_INDEX = "focus_index";
+    private static final String STATE_SCROLL_Y = "scroll_y";
+
     private AppPrefs prefs;
     private AppRepository repository;
     private final List<AppEntry> allApps = new ArrayList<>();
@@ -40,8 +47,16 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
     private AppGridView grid;
     private TextView countView;
     private TextView emptyView;
+    private ChipView retryChip;
     private boolean loaded;
+    private boolean loadError;
+    private boolean resumed;
+    private boolean reloadOnResume;
     private boolean keyboardRequested;
+    private boolean restoreGridFocus;
+    private String lastFocusedKey;
+    private int lastFocusedIndex = -1;
+    private int restoredScrollY;
     private AlertDialog dialog;
 
     @Override
@@ -53,28 +68,61 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         buildUi();
 
         String query = "";
-        Intent intent = getIntent();
-        if (intent != null) {
-            if (Intent.ACTION_SEARCH.equals(intent.getAction())) {
-                String q = intent.getStringExtra(SearchManager.QUERY);
-                if (q != null) query = q;
+        int selection = -1;
+        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_QUERY)) {
+            // Recreation: the user's query/focus/scroll win over the intent.
+            query = savedInstanceState.getString(STATE_QUERY, "");
+            selection = savedInstanceState.getInt(STATE_SELECTION, -1);
+            restoreGridFocus = savedInstanceState.getBoolean(STATE_FOCUS_GRID, false);
+            lastFocusedKey = savedInstanceState.getString(STATE_FOCUS_KEY);
+            lastFocusedIndex = savedInstanceState.getInt(STATE_FOCUS_INDEX, -1);
+            restoredScrollY = savedInstanceState.getInt(STATE_SCROLL_Y, 0);
+        } else {
+            Intent intent = getIntent();
+            if (intent != null) {
+                if (Intent.ACTION_SEARCH.equals(intent.getAction())) {
+                    String q = intent.getStringExtra(SearchManager.QUERY);
+                    if (q != null) query = q;
+                }
+                String extra = intent.getStringExtra(EXTRA_QUERY);
+                if (extra != null && !extra.isEmpty()) query = extra;
             }
-            String extra = intent.getStringExtra(EXTRA_QUERY);
-            if (extra != null && !extra.isEmpty()) query = extra;
         }
         if (!query.isEmpty()) {
             input.setText(query);
-            input.setSelection(input.length());
+            input.setSelection(selection >= 0
+                    ? Math.min(selection, input.length()) : input.length());
         }
-        input.post(() -> {
-            if (!isFinishing()) input.requestFocus();
-        });
-        repository.load(apps -> {
-            if (isFinishing() || isDestroyed()) return;
-            allApps.clear();
-            allApps.addAll(apps);
-            loaded = true;
-            applyFilter();
+        if (!restoreGridFocus) {
+            input.post(() -> {
+                if (!isFinishing() && !isDestroyed() && resumed) input.requestFocus();
+            });
+        }
+        updateStateViews(UiState.LOADING, 0, query);
+        loadApps();
+    }
+
+    private void loadApps() {
+        // NOTE: uses the minimal local onError path added to AppRepository
+        // in this PR; if PR1's loader error callback lands first, rewire
+        // this to that API and drop the local one.
+        repository.load(new AppRepository.Callback() {
+            @Override
+            public void onApps(List<AppEntry> apps) {
+                if (isFinishing() || isDestroyed()) return;
+                allApps.clear();
+                allApps.addAll(apps);
+                loaded = true;
+                loadError = false;
+                applyFilter();
+            }
+
+            @Override
+            public void onError() {
+                if (isFinishing() || isDestroyed()) return;
+                loadError = true;
+                applyFilter();
+            }
         });
     }
 
@@ -102,6 +150,8 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         countView = new TextView(this);
         countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         countView.setTextColor(getColor(R.color.text_dim));
+        // Announce result-count changes to TalkBack as the query changes.
+        countView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         header.addView(countView);
         content.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -116,8 +166,10 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         input.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 18), 0);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        int inputHeight = Math.round(Ui.dp(this, 56)
+                * UiState.clampFontScale(getResources().getConfiguration().fontScale));
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 56));
+                LinearLayout.LayoutParams.MATCH_PARENT, inputHeight);
         inputLp.topMargin = Ui.dp(this, 12);
         content.addView(input, inputLp);
 
@@ -152,14 +204,32 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         grid.setHost(this);
         gridFrame.addView(grid, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout stateBox = new LinearLayout(this);
+        stateBox.setOrientation(LinearLayout.VERTICAL);
+        stateBox.setGravity(Gravity.CENTER_HORIZONTAL);
         emptyView = new TextView(this);
         emptyView.setText(R.string.search_empty);
         emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         emptyView.setTextColor(getColor(R.color.text_dim));
         emptyView.setGravity(Gravity.CENTER);
-        emptyView.setVisibility(View.GONE);
-        gridFrame.addView(emptyView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        emptyView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        stateBox.addView(emptyView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        retryChip = new ChipView(this);
+        retryChip.bind(getString(R.string.action_retry), getDrawable(R.drawable.ic_grid));
+        retryChip.setOnClickListener(v -> {
+            loadError = false;
+            updateStateViews(UiState.LOADING, 0, currentQuery());
+            loadApps();
+            input.requestFocus();
+        });
+        retryChip.setVisibility(View.GONE);
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        retryLp.topMargin = Ui.dp(this, 12);
+        stateBox.addView(retryChip, retryLp);
+        gridFrame.addView(stateBox, new FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         LinearLayout.LayoutParams gridLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         gridLp.topMargin = Ui.dp(this, 12);
@@ -177,6 +247,10 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         setContentView(root);
     }
 
+    private String currentQuery() {
+        return input == null || input.getText() == null ? "" : input.getText().toString();
+    }
+
     private void loadPrefs() {
         pinnedKeys.clear();
         pinnedKeys.addAll(prefs.pinned());
@@ -184,31 +258,88 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         hiddenKeys.addAll(prefs.hidden());
     }
 
+    /** Loading/empty/error are distinct; error offers Retry. */
+    private void updateStateViews(int state, int resultCount, String query) {
+        boolean showState = state != UiState.READY;
+        grid.setVisibility(showState ? View.GONE : View.VISIBLE);
+        emptyView.setVisibility(showState ? View.VISIBLE : View.GONE);
+        retryChip.setVisibility(state == UiState.ERROR ? View.VISIBLE : View.GONE);
+        switch (state) {
+            case UiState.LOADING:
+                emptyView.setText(R.string.apps_loading);
+                countView.setText(R.string.apps_loading);
+                break;
+            case UiState.ERROR:
+                emptyView.setText(R.string.apps_load_error_hint);
+                countView.setText(R.string.apps_load_error);
+                break;
+            case UiState.EMPTY:
+                emptyView.setText(AppSearch.normalize(query).isEmpty()
+                        ? R.string.grid_empty : R.string.search_empty);
+                countView.setText(getString(R.string.result_count, 0));
+                break;
+            default:
+                countView.setText(loadError
+                        ? getString(R.string.apps_load_error)
+                        : AppSearch.normalize(query).isEmpty()
+                                ? getString(R.string.app_count, resultCount)
+                                : getString(R.string.result_count, resultCount));
+                break;
+        }
+    }
+
     private void applyFilter() {
-        if (!loaded || input == null) return;
+        if (input == null || grid == null) return;
         loadPrefs();
         visibleApps.clear();
         for (AppEntry app : allApps) {
             if (!hiddenKeys.contains(app.key)) visibleApps.add(app);
         }
-        String query = input.getText() == null ? "" : input.getText().toString();
-        List<AppEntry> results = AppSearch.filter(visibleApps, query);
+        String query = currentQuery();
+        List<AppEntry> results = loaded ? AppSearch.filter(visibleApps, query) : new ArrayList<>();
+
         boolean gridFocused = grid.getFocusedChild() != null;
-        grid.setApps(results, pinnedKeys);
-        boolean empty = results.isEmpty();
-        grid.setVisibility(empty ? View.GONE : View.VISIBLE);
-        emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
-        if (empty) {
-            input.requestFocus();
-        } else if (gridFocused) {
-            grid.post(() -> {
-                if (!isFinishing() && grid.getCount() > 0) grid.focusIndex(0);
-            });
+        if (gridFocused) {
+            String key = grid.getFocusedKey();
+            if (key != null) lastFocusedKey = key;
+            lastFocusedIndex = grid.getFocusedIndex();
         }
-        if (AppSearch.normalize(query).isEmpty()) {
-            countView.setText(getString(R.string.app_count, results.size()));
-        } else {
-            countView.setText(getString(R.string.result_count, results.size()));
+        // setApps reuses tiles and clamps scroll, so filtering from a
+        // scrolled position cannot leave an empty viewport.
+        grid.setApps(results, pinnedKeys);
+        int state = UiState.resolve(loaded, loadError, results.isEmpty());
+        updateStateViews(state, results.size(), query);
+
+        // Async callbacks / background updates must not move focus; the
+        // next onResume re-applies the filter and restores focus then.
+        if (!resumed) return;
+        if (state == UiState.ERROR) {
+            restoreGridFocus = false;
+            // Defined focus, but do not yank it from the search field while
+            // the user is typing; Retry is reachable with D-pad down.
+            if (!input.hasFocus()) retryChip.requestFocus();
+            return;
+        }
+        if (state != UiState.READY) {
+            restoreGridFocus = false;
+            input.requestFocus();
+            return;
+        }
+        if (gridFocused || restoreGridFocus) {
+            restoreGridFocus = false;
+            int desired = GridNavigator.clampIndex(lastFocusedIndex, results.size());
+            int found = grid.indexOfKey(lastFocusedKey);
+            if (found >= 0) desired = found;
+            if (desired < 0) desired = 0;
+            final int focusIndex = desired;
+            final int scrollY = restoredScrollY;
+            restoredScrollY = 0;
+            grid.post(() -> {
+                if (!isFinishing() && !isDestroyed() && resumed && grid.getCount() > 0) {
+                    grid.focusIndex(focusIndex);
+                    if (scrollY > 0) grid.setScrollYClamped(scrollY);
+                }
+            });
         }
     }
 
@@ -223,6 +354,44 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        Ui.hideSystemBars(this);
+        if (reloadOnResume) {
+            // Returning from an app/menu target: reload so installs,
+            // removals, pins, and hides are reflected; query is preserved.
+            reloadOnResume = false;
+            applyFilter();
+            loadApps();
+        } else if (loaded || loadError) {
+            applyFilter();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        reloadOnResume = true;
+        super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString(STATE_QUERY, currentQuery());
+        outState.putInt(STATE_SELECTION, input == null ? -1 : input.getSelectionStart());
+        boolean gridFocused = grid != null && grid.getFocusedChild() != null;
+        outState.putBoolean(STATE_FOCUS_GRID, gridFocused || restoreGridFocus);
+        String key = grid == null ? null : grid.getFocusedKey();
+        outState.putString(STATE_FOCUS_KEY, key != null ? key : lastFocusedKey);
+        outState.putInt(STATE_FOCUS_INDEX,
+                grid != null && grid.getFocusedIndex() >= 0
+                        ? grid.getFocusedIndex() : lastFocusedIndex);
+        outState.putInt(STATE_SCROLL_Y, grid == null ? 0 : grid.getScrollY());
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -234,6 +403,7 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         String extra = intent.getStringExtra(EXTRA_QUERY);
         if (extra != null) query = extra;
         if (query != null) {
+            restoreGridFocus = false;
             input.setText(query);
             input.setSelection(input.length());
             input.requestFocus();
@@ -252,10 +422,12 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) return;
         Ui.hideSystemBars(this);
-        if (!keyboardRequested && input != null) {
+        // NOTE (device check): whether the soft keyboard should auto-open on
+        // Fire TV is a product/device question, left as-is here.
+        if (!keyboardRequested && input != null && !restoreGridFocus) {
             keyboardRequested = true;
             input.postDelayed(() -> {
-                if (!isFinishing() && input.hasFocus()) showKeyboard();
+                if (!isFinishing() && resumed && input.hasFocus()) showKeyboard();
             }, 200L);
         }
     }
@@ -266,12 +438,24 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
             int key = event.getKeyCode();
             boolean inputFocused = input.hasFocus();
             boolean gridFocused = grid.getFocusedChild() != null;
-            if (key == KeyEvent.KEYCODE_DPAD_DOWN && inputFocused && grid.getCount() > 0) {
-                hideKeyboard();
-                grid.focusIndex(0);
-                return true;
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && inputFocused) {
+                if (grid.getCount() > 0 && grid.getVisibility() == View.VISIBLE) {
+                    hideKeyboard();
+                    int desired = GridNavigator.clampIndex(lastFocusedIndex, grid.getCount());
+                    int found = grid.indexOfKey(lastFocusedKey);
+                    grid.focusIndex(found >= 0 ? found : Math.max(0, desired));
+                    return true;
+                }
+                if (retryChip.getVisibility() == View.VISIBLE) {
+                    retryChip.requestFocus();
+                    return true;
+                }
             }
             if (key == KeyEvent.KEYCODE_DPAD_UP && gridFocused && grid.isAtTopRow()) {
+                input.requestFocus();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_UP && retryChip.hasFocus()) {
                 input.requestFocus();
                 return true;
             }
@@ -281,7 +465,7 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
                     char c = (char) unicode;
                     if (Character.isLetterOrDigit(c) || c == ' ') {
                         input.requestFocus();
-                        input.getText().append(c);
+                        if (input.getText() != null) input.getText().append(c);
                         input.setSelection(input.length());
                         return true;
                     }
@@ -293,12 +477,16 @@ public final class SearchActivity extends Activity implements AppGridView.Host {
 
     @Override
     public void onOpen(AppEntry entry, TileView tile) {
-        Ui.launchApp(this, prefs, entry);
-        finish();
+        lastFocusedKey = entry.key;
+        lastFocusedIndex = grid.getFocusedIndex();
+        // Only leave search when the app actually started.
+        if (Ui.launchApp(this, prefs, entry)) finish();
     }
 
     @Override
     public void onOptions(AppEntry entry, TileView tile) {
+        lastFocusedKey = entry.key;
+        lastFocusedIndex = grid.getFocusedIndex();
         dialog = AppMenu.show(this, entry, prefs, false, this::applyFilter);
     }
 }

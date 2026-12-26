@@ -69,10 +69,14 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
     private LinearLayout tilesRow;
     private WeatherPanel weatherPanel;
     private TextView creditView;
+    private TextView sectionView;
     private TileView moreTile;
     private TileView searchTile;
+    private TileView retryTile;
     private String focusTag;
     private boolean appsLoaded;
+    private boolean loadError;
+    private boolean resumed;
     private boolean restoringFocus;
     private boolean receiverRegistered;
     private AlertDialog dialog;
@@ -97,6 +101,8 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         weatherService = new WeatherService(this);
         if (savedInstanceState != null) focusTag = savedInstanceState.getString(STATE_FOCUS);
         buildUi();
+        loadSnapshot();
+        updateRow();
         slideshow = new SlideshowController(slideshowView, this);
         root.post(this::ensureFocus);
     }
@@ -152,7 +158,9 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         content.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
         TextView section = new TextView(this);
-        section.setText(R.string.most_used_header);
+        sectionView = section;
+        section.setText(R.string.apps_loading);
+        section.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         section.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         section.setLetterSpacing(0.18f);
         section.setTextColor(getColor(R.color.accent));
@@ -227,26 +235,49 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         return lp;
     }
 
+    /**
+     * More/Search (and Retry after a failed load) are always shown, even
+     * while loading, when no apps are visible, or when the app scan failed:
+     * Home must never be practically empty with no way out. When the row
+     * keys are unchanged, existing tiles are rebound in place so pinned
+     * dot/label/icon refresh without dropping focus.
+     */
     private void updateRow() {
-        // Wait for the first app scan so focus starts on an app, not on More.
-        if (!appsLoaded) return;
-        List<AppEntry> top = TopApps.rank(visibleApps(), pinnedKeys, launchCounts, 5);
+        List<AppEntry> top = appsLoaded
+                ? TopApps.rank(visibleApps(), pinnedKeys, launchCounts, 5)
+                : new ArrayList<>();
+        int state = UiState.resolve(appsLoaded, loadError, top.isEmpty());
+        updateSectionLabel(state);
+
         List<String> rowKeys = new ArrayList<>();
         for (AppEntry app : top) rowKeys.add("app:" + app.key);
+        if (state == UiState.ERROR || (loadError && !top.isEmpty())) rowKeys.add("action:retry");
         rowKeys.add("action:more");
         rowKeys.add("action:search");
-        if (rowKeys.equals(shownRowKeys) && tilesRow.getChildCount() == rowKeys.size()) return;
+
+        int avail = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 80);
+        int gap = Ui.dp(this, TILE_GAP_DP);
+        // Never wider than the usual 7-tile row (loading/empty shows 2-3).
+        int tileW = Math.max(Ui.dp(this, 84), Math.min((avail - 7 * gap) / 7,
+                (avail - rowKeys.size() * gap) / Math.max(1, rowKeys.size())));
+        int tileH = Math.round(Ui.dp(this, TILE_HEIGHT_DP)
+                * UiState.clampFontScale(getResources().getConfiguration().fontScale));
+
+        if (rowKeys.equals(shownRowKeys) && tilesRow.getChildCount() == rowKeys.size()) {
+            // Same row: refresh pinned dot/label/icon in place, keep focus.
+            for (int i = 0; i < top.size(); i++) {
+                AppEntry app = top.get(i);
+                ((TileView) tilesRow.getChildAt(i)).bindApp(app, pinnedKeys.contains(app.key));
+            }
+            return;
+        }
 
         View current = getCurrentFocus();
         boolean focusWasInRow = current != null && current.getParent() == tilesRow;
-        int avail = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 80);
-        int gap = Ui.dp(this, TILE_GAP_DP);
-        int tileW = Math.max(Ui.dp(this, 84), (avail - 7 * gap) / 7);
-        int tileH = Ui.dp(this, TILE_HEIGHT_DP);
-
         restoringFocus = true;
         try {
             tilesRow.removeAllViews();
+            retryTile = null;
             for (AppEntry app : top) {
                 TileView tile = new TileView(this);
                 tile.setListener(this);
@@ -254,6 +285,11 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
                 tile.setTag("app:" + app.key);
                 trackFocus(tile);
                 tilesRow.addView(tile, tileParams(tileW, tileH, gap));
+            }
+            if (rowKeys.contains("action:retry")) {
+                retryTile = actionTile(getString(R.string.action_retry), R.drawable.ic_grid,
+                        "action:retry", tileW, tileH, gap);
+                tilesRow.addView(retryTile);
             }
             moreTile = actionTile(getString(R.string.action_more), R.drawable.ic_grid,
                     "action:more", tileW, tileH, gap);
@@ -266,11 +302,39 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         } finally {
             restoringFocus = false;
         }
-        if (focusWasInRow || getCurrentFocus() == null) {
+        // Never move focus from an async callback while backgrounded;
+        // onResume re-runs ensureFocus.
+        if (resumed && (focusWasInRow || getCurrentFocus() == null)) {
             if (!focusByTag(focusTag) && tilesRow.getChildCount() > 0) {
-                tilesRow.getChildAt(0).requestFocus();
+                restoringFocus = focusTag == null;
+                try {
+                    tilesRow.getChildAt(0).requestFocus();
+                } finally {
+                    restoringFocus = false;
+                }
             }
         }
+    }
+
+    private void updateSectionLabel(int state) {
+        if (sectionView == null) return;
+        int res;
+        switch (state) {
+            case UiState.LOADING:
+                res = R.string.apps_loading;
+                break;
+            case UiState.ERROR:
+                res = R.string.apps_load_error_hint;
+                break;
+            case UiState.EMPTY:
+                res = R.string.home_no_apps;
+                break;
+            default:
+                res = loadError ? R.string.apps_load_error_hint : R.string.most_used_header;
+                break;
+        }
+        CharSequence text = getString(res);
+        if (!text.equals(sectionView.getText())) sectionView.setText(text);
     }
 
     private TileView actionTile(CharSequence label, int iconRes, String tag, int width, int height, int gap) {
@@ -298,13 +362,28 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
     }
 
     private void reloadApps() {
-        repository.load(apps -> {
-            if (isFinishing() || isDestroyed()) return;
-            allApps.clear();
-            allApps.addAll(apps);
-            appsLoaded = true;
-            updateRow();
-            ensureFocusSoon();
+        // NOTE: uses the minimal local onError path added to AppRepository
+        // in this PR; if PR1's loader error callback lands first, rewire
+        // this to that API and drop the local one.
+        repository.load(new AppRepository.Callback() {
+            @Override
+            public void onApps(List<AppEntry> apps) {
+                if (isFinishing() || isDestroyed()) return;
+                allApps.clear();
+                allApps.addAll(apps);
+                appsLoaded = true;
+                loadError = false;
+                updateRow();
+                ensureFocusSoon();
+            }
+
+            @Override
+            public void onError() {
+                if (isFinishing() || isDestroyed()) return;
+                loadError = true;
+                updateRow();
+                ensureFocusSoon();
+            }
         });
     }
 
@@ -313,11 +392,20 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
     }
 
     private void ensureFocus() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || !resumed) return;
         View current = getCurrentFocus();
         if (current != null && current.isAttachedToWindow() && current.getVisibility() == View.VISIBLE) return;
         if (focusByTag(focusTag)) return;
-        if (tilesRow.getChildCount() > 0) tilesRow.getChildAt(0).requestFocus();
+        if (tilesRow.getChildCount() > 0) {
+            // Programmatic initial focus must not be remembered as the
+            // user's choice, or apps arriving later could not take focus.
+            restoringFocus = focusTag == null;
+            try {
+                tilesRow.getChildAt(0).requestFocus();
+            } finally {
+                restoringFocus = false;
+            }
+        }
     }
 
     private boolean focusByTag(String tag) {
@@ -355,6 +443,7 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         Ui.hideSystemBars(this);
         registerWatcher();
         refreshFromPrefs();
@@ -366,6 +455,7 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
 
     @Override
     protected void onPause() {
+        resumed = false;
         unregisterWatcher();
         mainHandler.removeCallbacks(weatherTick);
         slideshow.stop();
@@ -435,7 +525,11 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
             Ui.launchApp(this, prefs, entry);
             return;
         }
-        if (tile == moreTile) {
+        if (tile == retryTile) {
+            loadError = false;
+            updateRow();
+            reloadApps();
+        } else if (tile == moreTile) {
             startActivity(new Intent(this, AppGridActivity.class));
         } else if (tile == searchTile) {
             startActivity(new Intent(this, SearchActivity.class));
@@ -493,6 +587,7 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
     }
 
     private void showDialog(AlertDialog newDialog) {
+        if (newDialog == null || isFinishing() || isDestroyed()) return;
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
         dialog = newDialog;
         if (!dialog.isShowing()) dialog.show();

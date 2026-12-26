@@ -9,6 +9,8 @@ import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 
 /** Compact pill-shaped link chip with an icon and one line of text. */
 public final class ChipView extends View {
@@ -28,14 +30,19 @@ public final class ChipView extends View {
     private final int colorAccent;
     private final int colorText;
     private final int colorTextFocused;
+    private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     private Drawable icon;
     private CharSequence label = "";
+    private CharSequence shownLabel = "";
+    private int shownWidth = -1;
     private boolean focused;
 
     public ChipView(Context context) {
         super(context);
         density = getResources().getDisplayMetrics().density;
-        height = dp(44);
+        // Grow (bounded) with large font scale so the label is not clipped.
+        height = dp(44) * UiState.clampFontScale(
+                getResources().getConfiguration().fontScale);
         padH = dp(16);
         iconSize = dp(18);
         iconGap = dp(8);
@@ -53,11 +60,22 @@ public final class ChipView extends View {
     }
 
     public void bind(CharSequence label, Drawable icon) {
-        this.label = label == null ? "" : label;
+        CharSequence newLabel = label == null ? "" : label;
+        if (this.icon == icon && newLabel.equals(this.label)) return;
+        this.label = newLabel;
         this.icon = icon;
+        this.shownWidth = -1;
         setContentDescription(this.label);
         requestLayout();
         invalidate();
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName(Button.class.getName());
+        info.setClickable(true);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
     }
 
     public void setLabel(CharSequence label) {
@@ -117,10 +135,13 @@ public final class ChipView extends View {
         textPaint.setColor(focused ? colorTextFocused : colorText);
         float textLeft = cx + iconSize + iconGap;
         int avail = Math.max(0, Math.round(w - stroke - padH - textLeft));
-        CharSequence shown = TextUtils.ellipsize(label, textPaint, avail, TextUtils.TruncateAt.END);
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(shown, 0, shown.length(), textLeft, baseline, textPaint);
+        if (shownWidth != avail) {
+            shownWidth = avail;
+            shownLabel = TextUtils.ellipsize(label, textPaint, avail, TextUtils.TruncateAt.END);
+        }
+        textPaint.getFontMetrics(fontMetrics);
+        float baseline = cy - (fontMetrics.ascent + fontMetrics.descent) / 2f;
+        canvas.drawText(shownLabel, 0, shownLabel.length(), textLeft, baseline, textPaint);
     }
 
     private float dp(float value) {

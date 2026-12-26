@@ -24,9 +24,17 @@
     <string name="result_count">%1$d results</string>
     <string name="hidden_count">%1$d hidden</string>
     <string name="search_field_hint">Search apps</string>
-    <string name="search_empty">No apps found</string>
+    <string name="search_empty">No apps match your search</string>
     <string name="grid_empty">No apps found</string>
     <string name="hidden_empty">No hidden apps</string>
+    <string name="apps_loading">Loading apps…</string>
+    <string name="apps_load_error">Could not load apps</string>
+    <string name="apps_load_error_hint">Could not load apps. Check and try again.</string>
+    <string name="action_retry">Retry</string>
+    <string name="home_no_apps">No apps found yet — More and Search still work</string>
+    <string name="pinned_app_description">%1$s, pinned</string>
+    <string name="restore_app_description">%1$s, hidden. Activate to restore</string>
+    <string name="screensaver_preview_description">Aurora screensaver preview. %1$s, %2$s. Press any key to return</string>
 
     <string name="pin_app">Pin to top</string>
     <string name="unpin_app">Remove pin</string>
