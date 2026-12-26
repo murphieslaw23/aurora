@@ -31,9 +31,12 @@ final class Ui {
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
-    /** Records the launch for the "Most used" row, then starts the app. */
-    static void launchApp(Context context, AppPrefs prefs, AppEntry entry) {
-        if (prefs != null) prefs.incrementLaunch(entry.key);
+    /**
+     * Starts the app and only then records the launch for the "Most used"
+     * row, so a failed start does not inflate the count. Returns whether
+     * the app was started.
+     */
+    static boolean launchApp(Context context, AppPrefs prefs, AppEntry entry) {
         Intent intent = new Intent(Intent.ACTION_MAIN);
         intent.addCategory(entry.category == null ? Intent.CATEGORY_LAUNCHER : entry.category);
         intent.setComponent(entry.component());
@@ -42,14 +45,20 @@ final class Ui {
             context.startActivity(intent);
         } catch (Exception e) {
             Toast.makeText(context, context.getString(R.string.could_not_open, entry.label), Toast.LENGTH_SHORT).show();
+            return false;
         }
+        if (prefs != null) prefs.incrementLaunch(entry.key);
+        return true;
     }
 
-    /** Callers hide the app-info item when no activity resolves this intent. */
+    /**
+     * Whether to offer the app-info item. Deliberately not gated on
+     * resolveActivity: on Fire OS that can false-negative for settings
+     * intents that would actually start, which would hide the item for
+     * good. openAppInfo already toasts if the start really fails.
+     */
     static boolean canOpenAppInfo(Context context) {
-        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.getPackageName(), null));
-        return intent.resolveActivity(context.getPackageManager()) != null;
+        return context != null;
     }
 
     static void openAppInfo(Context context, AppEntry entry) {
@@ -68,14 +77,9 @@ final class Ui {
         Intent explicit = new Intent(Intent.ACTION_MAIN);
         explicit.setComponent(new ComponentName("com.amazon.tv.settings.v2",
                 "com.amazon.tv.settings.v2.tv.device.DeviceActivity"));
-        if (explicit.resolveActivity(context.getPackageManager()) != null) {
-            try {
-                explicit.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(explicit);
-                return;
-            } catch (Exception ignored) {
-            }
-        }
+        // Try the explicit Fire TV settings even if resolveActivity
+        // false-negatives; fall through to standard Settings on failure.
+        if (tryStart(context, explicit)) return;
         try {
             context.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception e) {

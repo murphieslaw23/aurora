@@ -13,6 +13,8 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 
 import java.util.Locale;
 
@@ -29,6 +31,8 @@ public final class TileView extends View {
     private final Paint fallbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint labelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final RectF fallbackRect = new RectF();
+    private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     private final float density;
     private final float scaledDensity;
     private final float radius;
@@ -51,7 +55,9 @@ public final class TileView extends View {
     private int layoutColor = -1;
     private Listener listener;
     private boolean pinnedMarker;
+    private boolean restoreAction;
     private boolean focused;
+    private String fallbackLetter = "?";
 
     public TileView(Context context) {
         super(context);
@@ -89,11 +95,34 @@ public final class TileView extends View {
     }
 
     public void bindApp(AppEntry entry, boolean pinnedMarker) {
+        bindApp(entry, pinnedMarker, false);
+    }
+
+    /**
+     * @param restoreAction true in the hidden-apps grid, where activating
+     *                      the tile restores the app instead of launching it;
+     *                      reflected in the content description.
+     */
+    public void bindApp(AppEntry entry, boolean pinnedMarker, boolean restoreAction) {
+        CharSequence newLabel = entry == null ? "" : entry.label;
+        Drawable newIcon = entry == null ? null : entry.icon;
+        if (this.entry == entry && this.icon == newIcon && this.pinnedMarker == pinnedMarker
+                && this.restoreAction == restoreAction && newLabel.equals(this.label)) {
+            return; // unchanged: keep layout, focus, and drawn state as-is
+        }
         this.entry = entry;
-        this.icon = entry == null ? null : entry.icon;
-        this.label = entry == null ? "" : entry.label;
+        this.icon = newIcon;
+        this.label = newLabel;
         this.pinnedMarker = pinnedMarker;
-        setContentDescription(label);
+        this.restoreAction = restoreAction;
+        updateFallbackLetter();
+        if (restoreAction) {
+            setContentDescription(getContext().getString(R.string.restore_app_description, label));
+        } else if (pinnedMarker) {
+            setContentDescription(getContext().getString(R.string.pinned_app_description, label));
+        } else {
+            setContentDescription(label);
+        }
         labelLayout = null;
         layoutWidth = -1;
         requestLayout();
@@ -101,15 +130,38 @@ public final class TileView extends View {
     }
 
     public void bindAction(CharSequence label, Drawable icon) {
+        CharSequence newLabel = label == null ? "" : label;
+        if (entry == null && this.icon == icon && !pinnedMarker && !restoreAction
+                && newLabel.equals(this.label)) {
+            return;
+        }
         this.entry = null;
         this.icon = icon;
-        this.label = label == null ? "" : label;
+        this.label = newLabel;
         this.pinnedMarker = false;
-        setContentDescription(label);
+        this.restoreAction = false;
+        updateFallbackLetter();
+        setContentDescription(newLabel);
         labelLayout = null;
         layoutWidth = -1;
         requestLayout();
         invalidate();
+    }
+
+    private void updateFallbackLetter() {
+        fallbackLetter = label.length() > 0
+                ? label.subSequence(0, 1).toString().toUpperCase(Locale.getDefault()) : "?";
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        // Tiles act as buttons (OK opens, MENU/hold opens options).
+        info.setClassName(Button.class.getName());
+        info.setClickable(true);
+        info.setLongClickable(true);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
     }
 
     public AppEntry getEntry() {
@@ -208,13 +260,13 @@ public final class TileView extends View {
             float r = iconSize / 2f;
             float ccy = startY + r;
             fillPaint.setColor(colorSurfaceFocused);
-            canvas.drawRoundRect(new RectF(cx - r, ccy - r, cx + r, ccy + r), dp(12), dp(12), fillPaint);
-            String letter = label.length() > 0
-                    ? label.subSequence(0, 1).toString().toUpperCase(Locale.getDefault()) : "?";
+            fallbackRect.set(cx - r, ccy - r, cx + r, ccy + r);
+            canvas.drawRoundRect(fallbackRect, dp(12), dp(12), fillPaint);
             fallbackPaint.setColor(colorAccent);
             fallbackPaint.setTextSize(iconSize * 0.45f);
-            Paint.FontMetrics fm = fallbackPaint.getFontMetrics();
-            canvas.drawText(letter, cx, ccy - (fm.ascent + fm.descent) / 2f, fallbackPaint);
+            fallbackPaint.getFontMetrics(fontMetrics);
+            canvas.drawText(fallbackLetter, cx,
+                    ccy - (fontMetrics.ascent + fontMetrics.descent) / 2f, fallbackPaint);
         }
 
         canvas.save();

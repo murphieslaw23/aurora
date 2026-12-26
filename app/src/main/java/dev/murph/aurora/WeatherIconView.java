@@ -18,6 +18,8 @@ public final class WeatherIconView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF oval = new RectF();
+    private final Path path = new Path();
+    private final Path cutPath = new Path();
     private int kind = WeatherCodes.ICON_CLOUD;
 
     public WeatherIconView(Context context) {
@@ -103,9 +105,11 @@ public final class WeatherIconView extends View {
     }
 
     private void drawMoon(Canvas canvas, float cx, float cy, float r) {
-        Path moon = new Path();
+        Path moon = path;
+        moon.reset();
         moon.addCircle(cx, cy, r, Path.Direction.CW);
-        Path cut = new Path();
+        Path cut = cutPath;
+        cut.reset();
         cut.addCircle(cx + r * 0.5f, cy - r * 0.18f, r * 0.82f, Path.Direction.CW);
         moon.op(cut, Path.Op.DIFFERENCE);
         paint.setStyle(Paint.Style.FILL);
@@ -151,7 +155,8 @@ public final class WeatherIconView extends View {
     }
 
     private void drawBolt(Canvas canvas, float cx, float y, float s) {
-        Path bolt = new Path();
+        Path bolt = path;
+        bolt.reset();
         bolt.moveTo(cx + s * 0.03f, y);
         bolt.lineTo(cx - s * 0.10f, y + s * 0.14f);
         bolt.lineTo(cx - s * 0.01f, y + s * 0.14f);

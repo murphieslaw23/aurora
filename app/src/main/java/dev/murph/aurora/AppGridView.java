@@ -30,33 +30,52 @@ public final class AppGridView extends ViewGroup implements TileView.Listener {
         setFocusable(false);
         float d = getResources().getDisplayMetrics().density;
         gap = Math.round(12 * d);
-        cellHeight = Math.round(112 * d);
+        // Grow (bounded) with large font scale so two-line labels fit.
+        float fontFactor = UiState.clampFontScale(getResources().getConfiguration().fontScale);
+        cellHeight = Math.round(112 * fontFactor * d);
     }
 
     public void setHost(Host host) {
         this.host = host;
     }
 
-    /**
-     * Replaces the tiles. Focus is not changed here; the caller decides which
-     * tile to focus after the rebuild (see focusIndex).
-     */
     public void setApps(List<AppEntry> apps, Set<String> pinnedKeys) {
-        removeAllViews();
-        tiles.clear();
-        if (apps != null) {
-            for (AppEntry app : apps) {
-                TileView tv = new TileView(getContext());
+        setApps(apps, pinnedKeys, false);
+    }
+
+    /**
+     * Replaces the tiles, reusing existing TileViews by position instead of
+     * rebuilding the whole grid on every filter/resume update. Focus is not
+     * moved here (a reused focused tile keeps focus); the caller decides
+     * which tile to focus afterwards (see focusIndex/focusKey). Scroll is
+     * clamped immediately so a shrunk list cannot leave an empty viewport.
+     *
+     * @param restoreMode tiles restore hidden apps instead of launching
+     */
+    public void setApps(List<AppEntry> apps, Set<String> pinnedKeys, boolean restoreMode) {
+        int count = apps == null ? 0 : apps.size();
+        // Remove surplus tiles from the end.
+        while (tiles.size() > count) {
+            TileView surplus = tiles.remove(tiles.size() - 1);
+            removeView(surplus);
+        }
+        for (int i = 0; i < count; i++) {
+            AppEntry app = apps.get(i);
+            TileView tv;
+            if (i < tiles.size()) {
+                tv = tiles.get(i);
+            } else {
+                tv = new TileView(getContext());
                 tv.setListener(this);
-                tv.bindApp(app, pinnedKeys != null && pinnedKeys.contains(app.key));
                 tv.setOnFocusChangeListener((v, hasFocus) -> {
                     if (hasFocus) revealRow(indexOfChild(v));
                 });
                 addView(tv);
                 tiles.add(tv);
             }
+            tv.bindApp(app, pinnedKeys != null && pinnedKeys.contains(app.key), restoreMode);
         }
-        cellWidth = 0;
+        clampScrollToContent();
         requestLayout();
     }
 
@@ -73,6 +92,30 @@ public final class AppGridView extends ViewGroup implements TileView.Listener {
         return indexOfChild(getFocusedChild());
     }
 
+    /** Key of the focused app, or null when no tile is focused. */
+    public String getFocusedKey() {
+        int i = getFocusedIndex();
+        if (i < 0 || i >= tiles.size()) return null;
+        AppEntry entry = tiles.get(i).getEntry();
+        return entry == null ? null : entry.key;
+    }
+
+    public int indexOfKey(String key) {
+        if (key == null) return -1;
+        for (int i = 0; i < tiles.size(); i++) {
+            AppEntry entry = tiles.get(i).getEntry();
+            if (entry != null && key.equals(entry.key)) return i;
+        }
+        return -1;
+    }
+
+    public boolean focusKey(String key) {
+        int i = indexOfKey(key);
+        if (i < 0) return false;
+        focusIndex(i);
+        return true;
+    }
+
     public void focusIndex(int index) {
         if (index < 0 || index >= tiles.size()) return;
         TileView tv = tiles.get(index);
@@ -80,28 +123,26 @@ public final class AppGridView extends ViewGroup implements TileView.Listener {
         revealRow(index);
     }
 
+    /** Restores a saved scroll offset, clamped to the current content. */
+    public void setScrollYClamped(int scrollY) {
+        int target = GridNavigator.clampScroll(scrollY, contentHeight(), getHeight());
+        if (target != getScrollY()) scrollTo(0, target);
+    }
+
+    private void clampScrollToContent() {
+        if (getHeight() <= 0) return; // onLayout clamps once height is known
+        setScrollYClamped(getScrollY());
+    }
+
     private void revealRow(int index) {
-        if (index < 0 || index >= tiles.size() || cellWidth <= 0 || getHeight() <= 0) return;
-        int row = index / columns;
-        int top = row * (cellHeight + gap);
-        int bottom = top + cellHeight;
-        int viewTop = getScrollY();
-        int viewBottom = viewTop + getHeight();
-        int target = viewTop;
-        if (top < viewTop) {
-            target = top;
-        } else if (bottom > viewBottom) {
-            target = bottom - getHeight();
-        }
-        int maxScroll = Math.max(0, contentHeight() - getHeight());
-        target = Math.max(0, Math.min(target, maxScroll));
-        if (target != viewTop) scrollTo(0, target);
+        if (index < 0 || index >= tiles.size() || getHeight() <= 0) return;
+        int target = GridNavigator.revealScroll(index, columns, tiles.size(),
+                cellHeight, gap, getHeight(), getScrollY());
+        if (target != getScrollY()) scrollTo(0, target);
     }
 
     private int contentHeight() {
-        if (tiles.isEmpty()) return 0;
-        int rows = (tiles.size() + columns - 1) / columns;
-        return rows * cellHeight + (rows - 1) * gap;
+        return GridNavigator.contentHeight(tiles.size(), columns, cellHeight, gap);
     }
 
     @Override
@@ -129,6 +170,9 @@ public final class AppGridView extends ViewGroup implements TileView.Listener {
             int y = paddingTop + row * (cellHeight + gap);
             getChildAt(i).layout(x, y, x + cellWidth, y + cellHeight);
         }
+        // Height may have changed (or first layout after a shrink): never
+        // leave the viewport scrolled past the end of the content.
+        clampScrollToContent();
         int focused = getFocusedIndex();
         if (focused >= 0) revealRow(focused);
     }
@@ -144,8 +188,11 @@ public final class AppGridView extends ViewGroup implements TileView.Listener {
                     focusIndex(next);
                     return true;
                 }
-                // At a grid edge: let the parent handle leaving the grid.
-                return false;
+                // At a grid edge (movement clamps, never wraps): only UP
+                // leaves the grid, to the chips/search field above. Other
+                // edges are consumed consistently so focus cannot escape
+                // sideways/downwards to an unpredictable view.
+                return !GridNavigator.edgeLeavesGrid(dir);
             }
         }
         return super.dispatchKeyEvent(event);

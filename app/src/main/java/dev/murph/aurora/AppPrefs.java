@@ -42,11 +42,21 @@ public final class AppPrefs {
 
     /** Returns true if the app is now pinned. */
     public boolean togglePinned(String key) {
+        return setPinned(key, !isPinned(key));
+    }
+
+    /**
+     * Explicitly pins or unpins. Callers that captured the desired state
+     * (e.g. a menu label) use this instead of toggling, so a state change
+     * between showing the menu and tapping it cannot invert the result.
+     */
+    public boolean setPinned(String key, boolean pinned) {
         List<String> list = pinned();
-        boolean nowPinned = !list.remove(key);
-        if (nowPinned) list.add(key);
-        writeList(KEY_PINNED, list);
-        return nowPinned;
+        boolean changed = pinned ? !list.contains(key) : list.contains(key);
+        if (pinned && changed) list.add(key);
+        if (!pinned) list.remove(key);
+        if (changed) writeList(KEY_PINNED, list);
+        return pinned;
     }
 
     public void hide(String key) {

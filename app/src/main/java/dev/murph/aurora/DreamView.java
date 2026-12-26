@@ -59,7 +59,15 @@ public final class DreamView extends View {
         hintPaint.setColor(0x88B9C6D2);
         hintPaint.setTextAlign(Paint.Align.CENTER);
         hintPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (showHint) {
+            // In-app preview: meaningful for TalkBack (what it is, current
+            // time/date, how to leave). The real dream stays non-accessible:
+            // it is not interactive and any key wakes it.
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setFocusable(true);
+        } else {
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
     }
 
     @Override
@@ -79,6 +87,10 @@ public final class DreamView extends View {
         Date now = new Date();
         timeText = timeFormat.format(now);
         dateText = dateFormat.format(now);
+        if (showHint) {
+            setContentDescription(getContext().getString(
+                    R.string.screensaver_preview_description, timeText, dateText));
+        }
     }
 
     @Override

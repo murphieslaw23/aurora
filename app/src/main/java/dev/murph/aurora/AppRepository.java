@@ -24,6 +24,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class AppRepository {
     public interface Callback {
         void onApps(List<AppEntry> apps);
+
+        /**
+         * The scan failed (e.g. PackageManager threw). Default no-op so
+         * existing lambda callers keep working; UI callers override it to
+         * show a retry state instead of waiting forever.
+         */
+        default void onError() {}
     }
 
     private final Context context;
@@ -38,7 +45,15 @@ public final class AppRepository {
     public void load(Callback callback) {
         final int gen = generation.incrementAndGet();
         executor.execute(() -> {
-            final List<AppEntry> apps = query();
+            final List<AppEntry> apps;
+            try {
+                apps = query();
+            } catch (Exception e) {
+                main.post(() -> {
+                    if (gen == generation.get()) callback.onError();
+                });
+                return;
+            }
             main.post(() -> {
                 if (gen == generation.get()) callback.onApps(apps);
             });
