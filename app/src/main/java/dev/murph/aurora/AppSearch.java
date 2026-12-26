@@ -4,22 +4,36 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 /** Text search over installed apps. Pure Java so it can be unit tested. */
 public final class AppSearch {
+    /** Bounds so a pathological label or query cannot make search quadratic. */
+    private static final int MAX_NORMALIZED_LENGTH = 1024;
+    private static final int MAX_QUERY_LENGTH = 256;
+    private static final int MAX_SCORED_TOKENS = 8;
+
     private AppSearch() {}
 
-    /** Lowercase, strip accents, and turn runs of punctuation or spaces into one space. */
+    /**
+     * Lowercase, strip accents, fold ß to ss, and turn runs of punctuation
+     * or spaces into one space.
+     */
     public static String normalize(String text) {
         if (text == null) return "";
+        if (text.length() > MAX_NORMALIZED_LENGTH) {
+            text = text.substring(0, MAX_NORMALIZED_LENGTH);
+        }
         String n = Normalizer.normalize(text, Normalizer.Form.NFD);
         StringBuilder sb = new StringBuilder(n.length());
         boolean pendingSpace = false;
         for (int i = 0; i < n.length(); i++) {
             char c = n.charAt(i);
             if (Character.getType(c) == Character.NON_SPACING_MARK) continue;
-            if (Character.isLetterOrDigit(c)) {
+            if (c == 'ß' || c == 'ẞ') {
+                if (pendingSpace && sb.length() > 0) sb.append(' ');
+                pendingSpace = false;
+                sb.append("ss");
+            } else if (Character.isLetterOrDigit(c)) {
                 if (pendingSpace && sb.length() > 0) sb.append(' ');
                 pendingSpace = false;
                 sb.append(Character.toLowerCase(c));
@@ -32,20 +46,26 @@ public final class AppSearch {
 
     /**
      * Returns apps that match every query token, best matches first.
-     * An empty query returns all apps in their original order.
+     * An empty query returns all apps in their original order. Each token
+     * must match within a single field (label, package, or class); tokens
+     * never match by spanning a field boundary.
      */
     public static List<AppEntry> filter(List<AppEntry> apps, String rawQuery) {
         List<AppEntry> out = new ArrayList<>();
         if (apps == null) return out;
         String query = normalize(rawQuery);
+        if (query.length() > MAX_QUERY_LENGTH) query = query.substring(0, MAX_QUERY_LENGTH).trim();
         if (query.isEmpty()) {
-            out.addAll(apps);
+            for (AppEntry app : apps) {
+                if (app != null) out.add(app);
+            }
             return out;
         }
         String[] tokens = query.split(" ");
         List<Scored> hits = new ArrayList<>();
         for (int i = 0; i < apps.size(); i++) {
             AppEntry app = apps.get(i);
+            if (app == null) continue;
             int score = score(app, query, tokens);
             if (score >= 0) hits.add(new Scored(app, score, i));
         }
@@ -61,28 +81,33 @@ public final class AppSearch {
 
     private static int score(AppEntry app, String query, String[] tokens) {
         String label = app.searchLabel;
-        String pkg = app.searchPackage;
-        String cls = app.searchClass;
-        String all = label + " " + pkg + " " + cls;
-        for (String t : tokens) {
-            if (!containsWordPrefix(all, t) && !compact(all).contains(t)) return -1;
+        // Every token must match somewhere, each within one field.
+        int total = 0;
+        for (int i = 0; i < tokens.length; i++) {
+            int tokenScore = tokenScore(app, tokens[i]);
+            if (tokenScore < 0) return -1;
+            // Ranking considers later tokens too, bounded to the first few
+            // so very long queries stay cheap; matching above is unbounded.
+            if (i < MAX_SCORED_TOKENS) total += tokenScore;
         }
         if (label.equals(query)) return 0;
         if (label.startsWith(query)) return 1;
-        if (containsWordPrefix(label, tokens[0]) && allTokensIn(label, tokens)) return 2;
-        if (compact(label).contains(tokens[0])) return 3;
-        if (containsWordPrefix(pkg, tokens[0])) return 4;
-        if (compact(pkg).contains(tokens[0])) return 5;
-        if (containsWordPrefix(cls, tokens[0]) || compact(cls).contains(tokens[0])) return 6;
-        return 7;
+        return 10 + total;
     }
 
-    private static boolean allTokensIn(String field, String[] tokens) {
-        String c = compact(field);
-        for (String t : tokens) {
-            if (!containsWordPrefix(field, t) && !c.contains(t)) return false;
-        }
-        return true;
+    /**
+     * Best field rank for one token: label word-prefix, label substring,
+     * package word-prefix, package substring, then class. -1 if the token
+     * matches no single field.
+     */
+    private static int tokenScore(AppEntry app, String token) {
+        if (containsWordPrefix(app.searchLabel, token)) return 0;
+        if (compact(app.searchLabel).contains(token)) return 1;
+        if (containsWordPrefix(app.searchPackage, token)) return 2;
+        if (compact(app.searchPackage).contains(token)) return 3;
+        if (containsWordPrefix(app.searchClass, token)
+                || compact(app.searchClass).contains(token)) return 4;
+        return -1;
     }
 
     private static boolean containsWordPrefix(String normalized, String token) {

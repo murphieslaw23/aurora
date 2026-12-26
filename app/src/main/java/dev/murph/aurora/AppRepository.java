@@ -18,36 +18,111 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.RejectedExecutionException;
 
-/** Loads launchable Fire TV apps off the UI thread. No permissions required. */
+/**
+ * Loads launchable Fire TV apps off the UI thread. No permissions required.
+ *
+ * <p>Loader semantics: repeated loads while a scan is in flight are
+ * coalesced into a single rerun instead of queueing unbounded scans;
+ * load() after close() reports through the error callback instead of
+ * throwing RejectedExecutionException; scan failures are delivered to the
+ * error callback on the main thread; nothing is delivered after close().
+ */
 public final class AppRepository {
     public interface Callback {
         void onApps(List<AppEntry> apps);
     }
 
+    public interface ErrorCallback {
+        void onError(Exception error);
+    }
+
+    private static final class Pending {
+        final Callback callback;
+        final ErrorCallback errorCallback;
+
+        Pending(Callback callback, ErrorCallback errorCallback) {
+            this.callback = callback;
+            this.errorCallback = errorCallback;
+        }
+    }
+
     private final Context context;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final AtomicInteger generation = new AtomicInteger();
+    private final LoadCoordinator<Pending> coordinator = new LoadCoordinator<>();
 
     public AppRepository(Context context) {
         this.context = context.getApplicationContext();
     }
 
     public void load(Callback callback) {
-        final int gen = generation.incrementAndGet();
-        executor.execute(() -> {
-            final List<AppEntry> apps = query();
-            main.post(() -> {
-                if (gen == generation.get()) callback.onApps(apps);
-            });
-        });
+        load(callback, null);
+    }
+
+    public void load(Callback callback, ErrorCallback errorCallback) {
+        if (callback == null) return;
+        int token = coordinator.beginNext(new Pending(callback, errorCallback));
+        if (token < 0) {
+            postError(errorCallback,
+                    new IllegalStateException("AppRepository is closed"), true);
+            return;
+        }
+        if (token == 0) return; // coalesced into the rerun after the in-flight scan
+        startScan(token);
     }
 
     public void close() {
-        generation.incrementAndGet();
+        coordinator.close();
         executor.shutdownNow();
+    }
+
+    private void startScan(final int token) {
+        try {
+            executor.execute(() -> runScan(token));
+        } catch (RejectedExecutionException e) {
+            // Executor shut down concurrently with close().
+            List<Pending> waiters = coordinator.complete(token).callbacks;
+            for (Pending waiter : waiters) postError(waiter.errorCallback, e, false);
+        }
+    }
+
+    private void runScan(int token) {
+        int currentToken = token;
+        while (true) {
+            List<AppEntry> apps = null;
+            Exception failure = null;
+            try {
+                apps = query();
+                if (apps == null) apps = Collections.emptyList();
+            } catch (Exception e) {
+                failure = e;
+            }
+            LoadCoordinator.Result<Pending> result = coordinator.complete(currentToken);
+            if (result.callbacks.isEmpty()) return; // closed mid-scan
+            final List<AppEntry> deliverApps = apps;
+            final Exception deliverFailure = failure;
+            main.post(() -> {
+                if (coordinator.isClosed()) return;
+                for (Pending waiter : result.callbacks) {
+                    if (deliverFailure == null) {
+                        waiter.callback.onApps(deliverApps);
+                    } else if (waiter.errorCallback != null) {
+                        waiter.errorCallback.onError(deliverFailure);
+                    }
+                }
+            });
+            if (result.rerunToken == 0) return;
+            currentToken = result.rerunToken;
+        }
+    }
+
+    private void postError(ErrorCallback errorCallback, Exception error, boolean evenIfClosed) {
+        if (errorCallback == null) return;
+        main.post(() -> {
+            if (evenIfClosed || !coordinator.isClosed()) errorCallback.onError(error);
+        });
     }
 
     private List<AppEntry> query() {

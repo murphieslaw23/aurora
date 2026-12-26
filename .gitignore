@@ -4,3 +4,12 @@ app/build/
 local.properties
 *.iml
 .idea/
+
+# Release signing material must never be committed (see README: apksigner --ks release.jks)
+release.jks
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+signing.properties

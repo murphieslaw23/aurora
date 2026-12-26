@@ -48,7 +48,7 @@ public final class AppGridView extends ViewGroup implements TileView.Listener {
             for (AppEntry app : apps) {
                 TileView tv = new TileView(getContext());
                 tv.setListener(this);
-                tv.bindApp(app, pinnedKeys != null && pinnedKeys.contains(app.key));
+                tv.bindApp(app, app.matchesAny(pinnedKeys));
                 tv.setOnFocusChangeListener((v, hasFocus) -> {
                     if (hasFocus) revealRow(indexOfChild(v));
                 });

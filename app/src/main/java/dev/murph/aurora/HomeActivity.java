@@ -49,7 +49,10 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         @Override
         public void run() {
             // Serves the cache while it is fresh and re-fetches after the 30-minute TTL.
-            weatherService.load(HomeActivity.this::onWeather);
+            weatherService.load(HomeActivity.this::onWeather, error -> {
+                // Keep showing the last known weather (or the placeholder);
+                // the next tick retries after the cache TTL.
+            });
             mainHandler.postDelayed(this, WEATHER_CHECK_MS);
         }
     };
@@ -206,7 +209,7 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         Set<String> hidden = new HashSet<>(hiddenKeys);
         List<AppEntry> out = new ArrayList<>();
         for (AppEntry app : allApps) {
-            if (!hidden.contains(app.key)) out.add(app);
+            if (!app.matchesAny(hidden)) out.add(app);
         }
         return out;
     }
@@ -216,7 +219,7 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
         Set<String> hidden = new HashSet<>(hiddenKeys);
         int count = 0;
         for (AppEntry app : allApps) {
-            if (hidden.contains(app.key)) count++;
+            if (app.matchesAny(hidden)) count++;
         }
         return count;
     }
@@ -250,7 +253,7 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
             for (AppEntry app : top) {
                 TileView tile = new TileView(this);
                 tile.setListener(this);
-                tile.bindApp(app, pinnedKeys.contains(app.key));
+                tile.bindApp(app, app.matchesAny(pinnedKeys));
                 tile.setTag("app:" + app.key);
                 trackFocus(tile);
                 tilesRow.addView(tile, tileParams(tileW, tileH, gap));
@@ -302,6 +305,12 @@ public final class HomeActivity extends Activity implements TileView.Listener, S
             if (isFinishing() || isDestroyed()) return;
             allApps.clear();
             allApps.addAll(apps);
+            appsLoaded = true;
+            updateRow();
+            ensureFocusSoon();
+        }, error -> {
+            // Still show More/Search so the home screen stays usable.
+            if (isFinishing() || isDestroyed()) return;
             appsLoaded = true;
             updateRow();
             ensureFocusSoon();

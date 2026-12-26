@@ -27,7 +27,7 @@ final class AppMenu {
             labels.add(activity.getString(R.string.unhide_app));
             actions.add(ACTION_UNHIDE);
         } else {
-            boolean pinned = prefs.isPinned(entry.key);
+            boolean pinned = prefs.isPinned(entry);
             labels.add(activity.getString(pinned ? R.string.unpin_app : R.string.pin_app));
             actions.add(ACTION_PIN);
             labels.add(activity.getString(R.string.hide_app));
@@ -42,13 +42,13 @@ final class AppMenu {
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     int action = actions.get(which);
                     if (action == ACTION_PIN) {
-                        prefs.togglePinned(entry.key);
+                        prefs.togglePinned(entry);
                         onChanged.onChanged();
                     } else if (action == ACTION_HIDE) {
-                        prefs.hide(entry.key);
+                        prefs.hide(entry);
                         onChanged.onChanged();
                     } else if (action == ACTION_UNHIDE) {
-                        prefs.unhide(entry.key);
+                        prefs.unhide(entry);
                         onChanged.onChanged();
                     } else if (action == ACTION_APP_INFO) {
                         Ui.openAppInfo(activity, entry);
