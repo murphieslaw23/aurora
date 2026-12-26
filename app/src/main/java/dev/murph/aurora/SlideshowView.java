@@ -36,13 +36,18 @@ public final class SlideshowView extends View {
     public void setBitmaps(Bitmap previous, Bitmap current, float fade) {
         this.previous = previous;
         this.current = current;
-        this.fade = fade;
+        this.fade = clampFade(fade);
         invalidate();
     }
 
     public void setFade(float fade) {
-        this.fade = fade;
+        this.fade = clampFade(fade);
         invalidate();
+    }
+
+    private static float clampFade(float fade) {
+        if (Float.isNaN(fade)) return 1f;
+        return Math.max(0f, Math.min(1f, fade));
     }
 
     @Override
@@ -76,6 +81,8 @@ public final class SlideshowView extends View {
         float left = (bw - sw) / 2f;
         float top = (bh - sh) / 2f;
         src.set(Math.round(left), Math.round(top), Math.round(left + sw), Math.round(top + sh));
+        // Extreme aspect ratios can round the source rect to empty.
+        if (src.width() <= 0 || src.height() <= 0) return;
         dst.set(0, 0, width, height);
         bitmapPaint.setAlpha(alpha);
         canvas.drawBitmap(bitmap, src, dst, bitmapPaint);
